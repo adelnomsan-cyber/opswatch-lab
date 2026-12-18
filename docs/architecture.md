@@ -128,4 +128,9 @@ user.
   for "show me the incident that opened at 10:04 and closed at 10:09". Keeping
   the incident table in SQLite makes that a single query and a backup file.
 - **nginx in front of Grafana.** One published port instead of several, one
-  place for security headers, and Grafana stays off the host network.
+  place for security headers, and Grafana stays off the host network. The nginx
+  container is the one exception to "no capabilities": its entrypoint starts as
+  root to prepare the cache directories and then drops to the nginx user, which
+  needs `CHOWN`, `SETGID`, `SETUID` and `DAC_OVERRIDE`. Every other capability
+  stays dropped, the root filesystem is read-only and `no-new-privileges` is
+  set.

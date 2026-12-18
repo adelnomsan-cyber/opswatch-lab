@@ -246,12 +246,17 @@ services:
       - "127.0.0.1:8080:8080"
     read_only: true
     tmpfs:
-      # The nginx entrypoint creates its cache directories here at start-up, so
-      # the mount has to be writable for the image's default user. The container
-      # still runs with cap_drop ALL, no-new-privileges and a read-only root.
-      - /var/cache/nginx:size=16m,mode=1777
+      - /var/cache/nginx:size=16m
       - /var/run:size=1m
     mem_limit: 64m
+    # The official image starts as root, prepares its cache directories for the
+    # nginx user and then drops privileges. That needs exactly these four
+    # capabilities and nothing else; everything else stays dropped.
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/healthz"]
       interval: 15s
