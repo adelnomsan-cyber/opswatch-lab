@@ -188,10 +188,7 @@ class Drill:
     def step_alerts(self) -> None:
         self.log("== Alerting: Prometheus rule fires and Alertmanager delivers to the local receiver")
         fired = self.wait_for(
-            lambda: any(
-                alert["labels"].get("alertname") == "OpsWatchTargetDown" and alert["state"] in {"firing", "active"}
-                for alert in self.prometheus('ALERTS{alertname="OpsWatchTargetDown"}')
-            ),
+            lambda: self.alerts_firing('alertname="OpsWatchTargetDown"'),
             timeout=120,
             interval=3,
             what="OpsWatchTargetDown firing",
