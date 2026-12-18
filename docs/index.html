@@ -97,6 +97,13 @@ service-b ─┘      │ SQLite       └─► /metrics :9101
     <figcaption>After recovery: both targets up again, incident closed, history kept.</figcaption>
   </figure>
 
+  <figure>
+    <img src="img/terminal-status.png" alt="opswatch status output with service-a down and one open incident">
+    <figcaption>The operator CLI during the same outage: <code>service-a</code> DOWN with
+    three consecutive failures, the open incident timestamp, and <code>service-b</code>
+    still healthy.</figcaption>
+  </figure>
+
   <h2 id="run">Run it locally</h2>
   <p>Needs Docker with Compose v2 and <code>make</code>. One documented startup path:</p>
 <pre><code>git clone https://github.com/adelnomsan-cyber/opswatch-lab.git
