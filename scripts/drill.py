@@ -109,6 +109,14 @@ class Drill:
         payload = self.http_json(f"{PROMETHEUS_URL}/api/v1/query?query={urllib.parse.quote(query)}")
         return payload.get("data", {}).get("result", [])
 
+    def alerts_firing(self, matcher: str) -> bool:
+        """True when a series of ALERTS{<matcher>} has alertstate=firing."""
+        try:
+            series = self.prometheus(f"ALERTS{{{matcher}}}")
+        except Exception:  # noqa: BLE001 - transient while the stack restarts
+            return False
+        return any(item["metric"].get("alertstate") == "firing" for item in series)
+
     def wait_for(self, predicate, timeout: float, interval: float = 2.0, what: str = "") -> bool:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -279,10 +287,7 @@ class Drill:
             "up{job=opswatch-collector} == 0",
         )
         alerting = self.wait_for(
-            lambda: any(
-                alert["state"] in {"firing", "active"}
-                for alert in self.prometheus('ALERTS{alertname="OpsWatchCollectorDown"}')
-            ),
+            lambda: self.alerts_firing('alertname=~"OpsWatchCollector.*"'),
             timeout=120,
             interval=3,
             what="collector alert",
