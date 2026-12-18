@@ -144,7 +144,17 @@ class Drill:
         status = self.status_text()
         (self.artifacts / "status-baseline.txt").write_text(status, encoding="utf-8")
         self.log(status.rstrip())
-        up = {item["metric"].get("service"): item["value"][1] for item in self.prometheus("opswatch_target_up")}
+        # Prometheus needs a scrape cycle after the containers report healthy.
+        self.wait_for(
+            lambda: len(self.prometheus("opswatch_target_up")) == 2,
+            timeout=90,
+            interval=3,
+            what="both targets scraped",
+        )
+        up = {
+            item["metric"].get("service"): item["value"][1]
+            for item in self.prometheus("opswatch_target_up")
+        }
         self.record(
             "OW-A1 both targets report up",
             healthy and up.get("service-a") == "1" and up.get("service-b") == "1",
