@@ -118,10 +118,7 @@ def cmd_incidents(args: argparse.Namespace) -> int:
         store.close()
         return 0
     if not args.json:
-        print(
-            f"{'ID':<5}{'TARGET':<12}{'STATE':<10}{'OPENED AT':<26}"
-            f"{'RESOLVED AT':<26}{'DURATION':<10}{'LAST ERROR'}"
-        )
+        print(f"{'ID':<5}{'TARGET':<12}{'STATE':<10}{'OPENED AT':<26}{'RESOLVED AT':<26}{'DURATION':<10}{'LAST ERROR'}")
     for row in [] if args.json else rows:
         duration = f"{row['duration_seconds']:.0f}s" if row["duration_seconds"] is not None else "open"
         print(
