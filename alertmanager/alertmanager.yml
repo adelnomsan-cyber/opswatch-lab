@@ -1,0 +1,25 @@
+global:
+  resolve_timeout: 1m
+
+route:
+  receiver: local-receiver
+  group_by: [service, alertname]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 1h
+  routes:
+    # Collector alerts have no service label, so group them on their own.
+    - matchers: ['alertname=~"OpsWatchCollector.*"']
+      receiver: local-receiver
+      group_by: [alertname]
+
+receivers:
+  - name: local-receiver
+    webhook_configs:
+      - url: http://alert-receiver:8085/alerts
+        send_resolved: true
+        max_alerts: 20
+
+# No inhibition rules on purpose: a collector outage must not hide an open
+# target incident, and an incident must not hide a collector outage. The
+# dashboard shows "unknown" separately from "healthy".

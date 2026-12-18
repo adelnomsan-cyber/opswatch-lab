@@ -1,0 +1,19 @@
+[project]
+name = "opswatch-lab"
+version = "0.1.0"
+description = "Local infrastructure monitoring lab: probes, incidents, alerting, recovery drills"
+requires-python = ">=3.10"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = ["artifacts", "backups"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["UP017"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["error::DeprecationWarning:opswatch.*"]

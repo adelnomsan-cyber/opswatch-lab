@@ -1,0 +1,258 @@
+# OpsWatch lab: two demo services, a collector, Prometheus, Alertmanager, a local
+# alert receiver, Grafana behind Nginx. All dashboards bind to 127.0.0.1 only.
+name: opswatch-lab
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "1m"
+    max-file: "2"
+
+x-hardening: &default-hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging: *default-logging
+
+networks:
+  # Probes, scrapes and alert delivery stay inside this network.
+  monitor_net:
+    internal: true
+  # Dashboards only. Also internal: neither Grafana nor Prometheus needs internet.
+  ui_net:
+    internal: true
+
+volumes:
+  opswatch-data:
+  prometheus-data:
+  alertmanager-data:
+  receiver-data:
+  grafana-data:
+
+services:
+  service-a:
+    <<: *default-hardening
+    build:
+      context: ./services
+    image: opswatch/service:0.1.0
+    environment:
+      SERVICE_NAME: service-a
+    networks: [monitor_net]
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    mem_limit: 128m
+    pids_limit: 100
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  service-b:
+    <<: *default-hardening
+    build:
+      context: ./services
+    image: opswatch/service:0.1.0
+    environment:
+      SERVICE_NAME: service-b
+    networks: [monitor_net]
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    mem_limit: 128m
+    pids_limit: 100
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  collector:
+    <<: *default-hardening
+    build:
+      context: ./collector
+    image: opswatch/collector:0.1.0
+    depends_on:
+      service-a:
+        condition: service_healthy
+      service-b:
+        condition: service_healthy
+    environment:
+      OPSWATCH_DB_PATH: /data/opswatch.db
+      OPSWATCH_TARGETS_FILE: /etc/opswatch/targets.yaml
+      OPSWATCH_CHECK_INTERVAL_SECONDS: ${OPSWATCH_CHECK_INTERVAL_SECONDS:-15}
+      OPSWATCH_PROBE_TIMEOUT_SECONDS: ${OPSWATCH_PROBE_TIMEOUT_SECONDS:-3}
+      OPSWATCH_OPEN_AFTER_FAILURES: ${OPSWATCH_OPEN_AFTER_FAILURES:-3}
+      OPSWATCH_RESOLVE_AFTER_SUCCESSES: ${OPSWATCH_RESOLVE_AFTER_SUCCESSES:-2}
+      OPSWATCH_RETENTION_CHECKS_DAYS: ${OPSWATCH_RETENTION_CHECKS_DAYS:-7}
+      OPSWATCH_RETENTION_INCIDENTS_DAYS: ${OPSWATCH_RETENTION_INCIDENTS_DAYS:-30}
+      OPSWATCH_LOG_LEVEL: ${OPSWATCH_LOG_LEVEL:-INFO}
+    volumes:
+      - ./collector/config/targets.yaml:/etc/opswatch/targets.yaml:ro
+      - opswatch-data:/data
+    networks: [monitor_net]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    mem_limit: 256m
+    pids_limit: 128
+    # No published port: metrics are scraped over monitor_net only.
+    expose:
+      - "9101"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9101/metrics', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  prometheus:
+    <<: *default-hardening
+    image: prom/prometheus:v2.53.2
+    depends_on:
+      collector:
+        condition: service_started
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.listen-address=0.0.0.0:9090
+      - --web.external-url=http://localhost:9090/
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    networks: [monitor_net, ui_net]
+    ports:
+      - "127.0.0.1:9090:9090"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    mem_limit: 512m
+    user: "65534:65534"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  alertmanager:
+    <<: *default-hardening
+    image: prom/alertmanager:v0.27.0
+    depends_on:
+      alert-receiver:
+        condition: service_started
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=0.0.0.0:9093
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    networks: [monitor_net, ui_net]
+    ports:
+      - "127.0.0.1:9093:9093"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    mem_limit: 128m
+    user: "65534:65534"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9093/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  alert-receiver:
+    <<: *default-hardening
+    build:
+      context: ./alertmanager/receiver
+    image: opswatch/alert-receiver:0.1.0
+    networks: [monitor_net]
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    volumes:
+      - receiver-data:/data
+    mem_limit: 96m
+    expose:
+      - "8085"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8085/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  grafana:
+    <<: *default-hardening
+    image: grafana/grafana:11.1.4
+    depends_on:
+      prometheus:
+        condition: service_started
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-opsadmin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env (run scripts/gen-env.sh)}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SERVER_ROOT_URL: http://localhost:8080/
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_LOG_LEVEL: warn
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks: [ui_net]
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    mem_limit: 384m
+    user: "472:472"
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  nginx:
+    <<: *default-hardening
+    image: nginx:1.27.0-alpine
+    depends_on:
+      grafana:
+        condition: service_started
+    volumes:
+      - ./nginx/conf/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks: [ui_net]
+    ports:
+      # The only dashboard entry point, bound to localhost.
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=16m
+      - /var/run:size=1m
+    mem_limit: 64m
+    user: "101:101"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

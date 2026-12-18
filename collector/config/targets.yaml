@@ -1,0 +1,10 @@
+# Fixed, hard-coded allowlist of internal endpoints. The collector rejects any
+# target that is not http on one of these two Docker DNS names, port 8080,
+# path /health. This file is mounted read-only; there is no runtime URL input.
+targets:
+  - id: service-a
+    service: service-a
+    url: http://service-a:8080/health
+  - id: service-b
+    service: service-b
+    url: http://service-b:8080/health

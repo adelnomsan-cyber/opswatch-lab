@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpsWatch - local monitoring lab</title>
+<meta name="description" content="OpsWatch: a local infrastructure monitoring lab with Docker Compose, Prometheus, Grafana, Alertmanager and a tested outage drill.">
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --line:#263141; --text:#e6edf3; --muted:#9aa7b4; --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:28px 18px 64px; }
+  h1 { font-size:2rem; margin:0 0 6px; letter-spacing:-0.02em; }
+  h2 { font-size:1.2rem; margin:38px 0 12px; }
+  .lede { color:var(--muted); font-size:1.05rem; margin:0 0 18px; }
+  .pill { display:inline-block; font-size:0.78rem; padding:2px 9px; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin:0 6px 6px 0; }
+  .notice { background:#1f2430; border:1px solid #3a2f18; border-left:3px solid #d29922; padding:12px 14px; border-radius:8px; color:#f0e3c0; margin:18px 0; font-size:0.95rem; }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(180px,1fr)); margin:14px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card .k { color:var(--muted); font-size:0.8rem; text-transform:uppercase; letter-spacing:0.04em; }
+  .card .v { font-size:1.35rem; font-weight:600; margin-top:4px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  figure { margin:16px 0; }
+  figure img { width:100%; height:auto; border:1px solid var(--line); border-radius:10px; display:block; }
+  figcaption { color:var(--muted); font-size:0.85rem; margin-top:6px; }
+  pre { background:#0b1017; border:1px solid var(--line); border-radius:8px; padding:12px 14px; overflow-x:auto; font-size:0.85rem; line-height:1.5; }
+  code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+  table { width:100%; border-collapse:collapse; font-size:0.9rem; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  a { color:var(--accent); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .flow { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; font-family:ui-monospace, Menlo, monospace; font-size:0.78rem; white-space:pre; overflow-x:auto; color:#c9d6e3; }
+  footer { color:var(--muted); font-size:0.85rem; border-top:1px solid var(--line); margin-top:40px; padding-top:16px; }
+  ul { padding-left:20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>OpsWatch</h1>
+  <p class="lede">A local infrastructure monitoring lab: two demo services, a Python
+  collector, Prometheus, Grafana, Alertmanager, and a controlled outage drill that
+  leaves a real incident record behind.</p>
+  <span class="pill">Linux</span><span class="pill">Docker Compose</span>
+  <span class="pill">Python 3.12</span><span class="pill">Prometheus 2.53.2</span>
+  <span class="pill">Grafana 11.1.4</span><span class="pill">Alertmanager 0.27.0</span>
+  <span class="pill">SQLite</span><span class="pill">pytest</span><span class="pill">MIT</span>
+
+  <div class="notice">
+    <strong>The live stack is local only.</strong> There is no hosted demo: a monitoring
+    tool that probes hosts from the internet is a security problem, and the point of
+    this project is the lab itself. Everything below comes from a real run of these
+    components. To run it yourself, see <a href="#run">Run it locally</a>.
+  </div>
+
+  <h2>What it does</h2>
+  <p>A collector probes two allowlisted internal endpoints every 15 seconds with a
+  3 second timeout. It records latency, availability and a bounded error code in
+  SQLite, exposes Prometheus metrics, opens an incident after three consecutive
+  failures and closes it after two consecutive successes. Prometheus evaluates the
+  alert rules, Alertmanager routes them to a local receiver, and Grafana shows the
+  provisioned dashboard.</p>
+
+  <div class="flow">service-a ─┐                       ┌─► Prometheus ─► alerts ─► Alertmanager ─► receiver
+           ├─► collector (15 s) ─┤
+service-b ─┘      │ SQLite       └─► /metrics :9101
+                  ▼
+            incident history ◄──── Grafana ◄──── nginx ◄── operator (127.0.0.1:8080)</div>
+
+  <h2>What the drill showed</h2>
+  <div class="grid">
+    <div class="card"><div class="k">Incident opened</div><div class="v bad">3 failures</div>
+      <div class="k">2026-12-18T04:42:35Z</div></div>
+    <div class="card"><div class="k">Incident resolved</div><div class="v ok">2 successes</div>
+      <div class="k">duration 60 s</div></div>
+    <div class="card"><div class="k">Alert to receiver</div><div class="v ok">delivered</div>
+      <div class="k">10 s after firing</div></div>
+    <div class="card"><div class="k">Backup restored</div><div class="v ok">integrity ok</div>
+      <div class="k">22 checks, 1 incident</div></div>
+  </div>
+  <p>Stopping <code>service-a</code> opened exactly one incident; <code>service-b</code>
+  stayed healthy the whole time. Restarting the service closed the same incident.
+  Stopping the collector produced a scrape failure and its own alert, and the
+  dashboard showed missing checks as unknown rather than healthy.</p>
+
+  <figure>
+    <img src="img/grafana-outage.png" alt="Grafana dashboard with service-a down and one active incident">
+    <figcaption>During the outage: <code>service-a</code> DOWN, availability falling,
+    one active incident, <code>service-b</code> unaffected.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/grafana-baseline.png" alt="Grafana dashboard with both targets up">
+    <figcaption>Baseline: both targets up, probe latency p95, zero incidents.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/grafana-recovered.png" alt="Grafana dashboard after recovery">
+    <figcaption>After recovery: both targets up again, incident closed, history kept.</figcaption>
+  </figure>
+
+  <h2 id="run">Run it locally</h2>
+  <p>Needs Docker with Compose v2 and <code>make</code>. One documented startup path:</p>
+<pre><code>git clone https://github.com/adelnomsan-cyber/opswatch-lab.git
+cd opswatch-lab
+make env      # creates .env with a random Grafana admin password
+make up       # builds, starts, waits until every container is healthy</code></pre>
+  <p>Then open <code>http://127.0.0.1:8080</code> (user <code>opsadmin</code>, password
+  from <code>.env</code>), and try:</p>
+<pre><code>make status      # per-target state, failures, probe availability
+make incidents   # incident timeline with open/resolve timestamps
+make drill       # controlled outage: stop service-a, watch, restore
+make backup      # consistent backup of the incident history</code></pre>
+
+  <h2>What is in the repository</h2>
+  <table>
+    <tr><th>Path</th><th>What</th></tr>
+    <tr><td><code>collector/opswatch/</code></td><td>Probe engine, allowlist validation, SQLite incident store, Prometheus metrics, operator CLI</td></tr>
+    <tr><td><code>services/app/</code></td><td>The two demo HTTP services with <code>/health</code></td></tr>
+    <tr><td><code>prometheus/</code>, <code>alertmanager/</code>, <code>grafana/</code>, <code>nginx/</code></td><td>Scrape config, alert rules, routing, provisioned dashboard, reverse proxy</td></tr>
+    <tr><td><code>scripts/</code></td><td>Drill, backup, restore, status, smoke test, clean-environment restore drill</td></tr>
+    <tr><td><code>tests/</code></td><td>Unit, integration, end-to-end and infrastructure policy tests</td></tr>
+    <tr><td><code>docs/</code></td><td>Architecture, ADRs, threat model, test report, runbooks</td></tr>
+  </table>
+
+  <h2>Read more</h2>
+  <ul>
+    <li><a href="https://github.com/adelnomsan-cyber/opswatch-lab">Repository and README</a></li>
+    <li><a href="https://github.com/adelnomsan-cyber/opswatch-lab/blob/main/docs/architecture.md">Architecture and trade-offs</a></li>
+    <li><a href="https://github.com/adelnomsan-cyber/opswatch-lab/blob/main/docs/test-report.md">Test report with the captured drill output</a></li>
+    <li><a href="https://github.com/adelnomsan-cyber/opswatch-lab/blob/main/docs/threat-model.md">Threat model</a></li>
+    <li><a href="https://github.com/adelnomsan-cyber/opswatch-lab/blob/main/docs/runbooks/outage-drill.md">Runbook: outage drill</a></li>
+    <li><a href="https://github.com/adelnomsan-cyber/opswatch-lab/blob/main/README.de.md">Deutsche Zusammenfassung</a></li>
+  </ul>
+
+  <footer>
+    OpsWatch - MIT license - built by Adel Eid as a portfolio project for
+    Fachinformatiker Systemintegration. Screenshots from a real run of the components;
+    the container-level drill runs in CI. The stack itself is local only.
+  </footer>
+</main>
+</body>
+</html>

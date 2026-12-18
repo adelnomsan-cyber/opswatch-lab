@@ -1,0 +1,50 @@
+# Demo script (45 to 90 seconds)
+
+Everything here runs on one machine. No hosted demo exists: the lab is local by
+design, because a monitoring tool that probes hosts from the internet is not
+something to publish.
+
+## Before you record
+
+```bash
+make env      # creates .env with a random Grafana password
+make up       # builds and starts the lab, waits until every container is healthy
+```
+
+Open the dashboard at <http://127.0.0.1:8080> and sign in as `opsadmin` with the
+password from `.env`. Open a second terminal for the CLI.
+
+## The take (about 70 seconds)
+
+1. **Show the baseline (10 s).** Dashboard: two targets up, latency p95, zero
+   incidents. Terminal: `make status` shows `HEALTHY` for both.
+2. **Break something (5 s).** `docker compose stop service-a`.
+3. **Show detection (20 s).** The "Targets up" panel turns red on the first
+   failed probe; after three consecutive failures (about 45 s at a 15 s
+   interval) "Active incidents" goes to 1 and `make incidents` shows one open
+   incident with a timestamp.
+4. **Show the alert (10 s).** Alertmanager shows `OpsWatchTargetDown` and
+   `OpsWatchIncidentOpen` firing; the receiver log has the webhook payload.
+5. **Recover (15 s).** `docker compose start service-a`. After two consecutive
+   successes the incident closes; the timeline shows `resolved` with a duration.
+6. **Show the collector gap (10 s).** `docker compose stop collector`. The
+   "Collector scrape" panel goes red, `OpsWatchCollectorDown` fires, and the
+   probe-age panel climbs. Restart it: everything recovers, incident history is
+   unchanged.
+7. **Close on the backup (10 s).** `make backup` prints an integrity-checked
+   backup summary; `make restore-drill` proves it restores into a clean lab.
+
+## If something goes wrong while recording
+
+- `docker compose logs -f collector` shows every probe cycle as one JSON line.
+- `make status` is the fastest check that the lab is doing what it should.
+- `docker compose down -v && make up` resets everything except backups in
+  `backups/`.
+
+## Screenshots in this repository
+
+`screenshots/` contains captures from a full run of the same components without
+a container runtime (the build machine for this release had none): Grafana with
+the provisioned dashboard, the terminal status output before, during and after
+the outage, and the incident timeline. `docs/test-report.md` says exactly which
+commands produced them.

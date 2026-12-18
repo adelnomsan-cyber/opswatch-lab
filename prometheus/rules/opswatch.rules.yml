@@ -1,0 +1,73 @@
+groups:
+  - name: opswatch-targets
+    interval: 5s
+    rules:
+      - record: opswatch:probe_success_ratio_15m
+        expr: avg_over_time(opswatch_target_up[15m])
+
+      # A probe failure alert and an incident are different things: the alert
+      # tells the operator a target is failing now, the incident is the stored
+      # history record with an open and a resolved timestamp.
+      - alert: OpsWatchTargetDown
+        expr: opswatch_target_up == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: probe
+        annotations:
+          summary: "Probe for {{ $labels.service }} is failing"
+          description: >-
+            The collector recorded a failed health probe for {{ $labels.service }}.
+            30s at a 15s check interval means at least three consecutive failures,
+            which is the threshold that opens an incident.
+
+      - alert: OpsWatchIncidentOpen
+        expr: opswatch_incident_open == 1
+        for: 0s
+        labels:
+          severity: critical
+          component: incident
+        annotations:
+          summary: "Incident open for {{ $labels.service }}"
+          description: >-
+            An incident is stored for {{ $labels.service }}. Check
+            `opswatch incidents` for the open timestamp and the failure count.
+
+      - alert: OpsWatchIncidentStale
+        expr: opswatch_incident_open == 1 and (time() - opswatch_last_check_timestamp_seconds) > 120
+        for: 0s
+        labels:
+          severity: warning
+          component: incident
+        annotations:
+          summary: "Incident for {{ $labels.service }} has no recent checks"
+          description: >-
+            The incident is open but the last probe is older than two minutes, so the
+            current state is unknown rather than resolved.
+
+  - name: opswatch-collector
+    interval: 5s
+    rules:
+      # Collector absence is detected from Prometheus itself, so it still fires
+      # when the collector cannot report anything at all.
+      - alert: OpsWatchCollectorDown
+        expr: up{job="opswatch-collector"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: collector
+        annotations:
+          summary: "OpsWatch collector is not scrapeable"
+          description: >-
+            Prometheus cannot scrape the collector. Probe results are missing, so
+            target health is unknown. This is not the same as a target outage.
+
+      - alert: OpsWatchCollectorMissing
+        expr: absent(up{job="opswatch-collector"} == 1)
+        for: 30s
+        labels:
+          severity: critical
+          component: collector
+        annotations:
+          summary: "OpsWatch collector target is absent"
+          description: "No collector series exist at all; the lab is not being monitored."
