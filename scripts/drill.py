@@ -83,15 +83,11 @@ class Drill:
         completed = self.collector_cli("incidents", "--json", "--limit", "20")
         if completed.returncode != 0:
             return []
-        payload = completed.stdout.strip().splitlines()
-        for line in reversed(payload):
-            if line.startswith("["):
-                try:
-                    return json.loads(line)
-                except json.JSONDecodeError:
-                    continue
+        start = completed.stdout.find("[")
+        if start < 0:
+            return []
         try:
-            return json.loads(completed.stdout)
+            return json.loads(completed.stdout[start:])
         except json.JSONDecodeError:
             return []
 

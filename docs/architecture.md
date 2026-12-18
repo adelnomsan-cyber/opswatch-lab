@@ -42,15 +42,18 @@ flowchart LR
 
 ## Networks
 
-- `monitor_net` (internal): `service-a`, `service-b`, `collector`, `prometheus`,
-  `alertmanager`, `alert-receiver`. This is where probes, scrapes and webhook
-  delivery happen. No container on this network can reach the internet.
-- `ui_net` (internal): `prometheus`, `alertmanager`, `grafana`, `nginx`. Used for
-  dashboard traffic only.
+- `monitor_net` (`internal: true`): `service-a`, `service-b`, `collector`,
+  `prometheus`, `alertmanager`, `alert-receiver`. This is where probes, scrapes
+  and webhook delivery happen. No container on this network has a route out.
+- `ui_net` (normal bridge): `prometheus`, `alertmanager`, `grafana`, `nginx`.
+  Docker does not publish ports for containers attached only to internal
+  networks, and the operator needs the dashboard and the two inspection ports on
+  `127.0.0.1`, so this plane is a regular bridge. Nothing that probes or
+  receives alerts sits on `ui_net` except Prometheus and Alertmanager, which
+  only expose read endpoints.
 
-Both networks are declared `internal: true`, so a container cannot open an
-outbound connection even if it tries. The only host-reachable ports are bound to
-`127.0.0.1`.
+The only host-reachable ports are bound to `127.0.0.1`: nginx `8080`, Prometheus
+`9090`, Alertmanager `9093`. Grafana itself is not published.
 
 ## Probe cycle
 

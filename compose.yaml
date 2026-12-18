@@ -17,12 +17,15 @@ x-hardening: &default-hardening
   logging: *default-logging
 
 networks:
-  # Probes, scrapes and alert delivery stay inside this network.
+  # Probes, scrapes and alert delivery stay inside this network. Internal: no
+  # route out, and no route in except from the UI plane.
   monitor_net:
     internal: true
-  # Dashboards only. Also internal: neither Grafana nor Prometheus needs internet.
-  ui_net:
-    internal: true
+  # Dashboard plane: Grafana, nginx, Prometheus and Alertmanager. This one is a
+  # normal bridge because Docker does not publish ports for containers that are
+  # attached only to internal networks, and the operator needs the dashboard and
+  # the two inspection ports on 127.0.0.1.
+  ui_net: {}
 
 volumes:
   opswatch-data:

@@ -79,7 +79,9 @@ service-b ─┘      │  SQLite        └─► /metrics (9101)              
 ```
 
 - `monitor_net` (internal): services, collector, Prometheus, Alertmanager,
-  receiver. `ui_net` (internal): Prometheus, Alertmanager, Grafana, nginx.
+  receiver - the probe plane, with no route out. `ui_net`: Prometheus,
+  Alertmanager, Grafana, nginx - the dashboard plane, a normal bridge so Docker
+  can publish `127.0.0.1:8080`, `:9090` and `:9093`.
 - The collector publishes no port. Metrics are scraped inside the network.
 - Incidents live in SQLite (one writer, WAL, transactional transitions, partial
   unique index for one open incident per target). Prometheus keeps the time
@@ -164,8 +166,11 @@ the claims above: [`docs/test-report.md`](docs/test-report.md).
 
 - **No runtime target input.** Targets come from a read-only YAML file validated
   against a fixed allowlist (scheme, host, port, path). Redirects are refused.
-- **No outbound network.** Both Docker networks are `internal: true`; the lab
-  cannot reach the internet or the host network.
+- **No outbound network where it matters.** The probe plane (`monitor_net`) is
+  `internal: true`, so nothing that probes or receives alerts can reach the
+  internet. The dashboard plane is a bridge because Docker will not publish
+  ports from an internal-only network; Grafana's analytics and update checks are
+  disabled and nothing on it makes outbound calls.
 - **Localhost-only exposure.** `127.0.0.1:8080`, `127.0.0.1:9090`,
   `127.0.0.1:9093`. A policy test fails the build if a published port is not
   localhost.

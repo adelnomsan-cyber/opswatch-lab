@@ -62,9 +62,13 @@ def test_images_are_pinned():
         assert tag not in {"latest", "stable", "main"}, f"{name} uses a floating tag {tag}"
 
 
-def test_networks_are_internal():
-    for name, network in COMPOSE["networks"].items():
-        assert network.get("internal") is True, f"network {name} must not reach the internet"
+def test_probe_network_is_internal():
+    """The probe plane has no route out. The UI plane is a bridge so Docker can
+    publish the dashboard and inspection ports on 127.0.0.1."""
+    assert COMPOSE["networks"]["monitor_net"].get("internal") is True
+    assert COMPOSE["networks"]["ui_net"].get("internal") is not True
+    for name in ("service-a", "service-b", "collector", "alert-receiver"):
+        assert COMPOSE["services"][name]["networks"] == ["monitor_net"], name
 
 
 def test_no_default_credentials_in_compose():

@@ -114,11 +114,15 @@ def cmd_incidents(args: argparse.Namespace) -> int:
     store = Store(args.db)
     rows = store.incident_timeline(limit=args.limit)
     if not rows:
-        print("No incidents recorded.")
+        print("[]" if args.json else "No incidents recorded.")
         store.close()
         return 0
-    print(f"{'ID':<5}{'TARGET':<12}{'STATE':<10}{'OPENED AT':<26}{'RESOLVED AT':<26}{'DURATION':<10}{'LAST ERROR'}")
-    for row in rows:
+    if not args.json:
+        print(
+            f"{'ID':<5}{'TARGET':<12}{'STATE':<10}{'OPENED AT':<26}"
+            f"{'RESOLVED AT':<26}{'DURATION':<10}{'LAST ERROR'}"
+        )
+    for row in [] if args.json else rows:
         duration = f"{row['duration_seconds']:.0f}s" if row["duration_seconds"] is not None else "open"
         print(
             f"{row['id']:<5}{row['target_id']:<12}{row['state']:<10}{row['opened_at']:<26}"

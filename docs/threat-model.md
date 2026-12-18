@@ -18,7 +18,7 @@ upstream images themselves.
 | Boundary | Crossing | Control |
 | --- | --- | --- |
 | Host → lab | `127.0.0.1:8080` (nginx), `127.0.0.1:9090` (Prometheus), `127.0.0.1:9093` (Alertmanager) | Localhost-only bindings, no other published ports |
-| Lab → internet | none | Both Docker networks are `internal: true` |
+| Lab → internet | only the UI plane, which needs a publishable bridge | `monitor_net` is `internal: true`; the UI plane holds Grafana, nginx, Prometheus and Alertmanager, with Grafana analytics and update checks disabled |
 | Collector → target | fixed allowlist only | URL validation at startup, no runtime input, redirects refused |
 | Prometheus → collector | scrape of `/metrics` on `monitor_net` | No authentication needed inside the network; the collector publishes no host port |
 | Alertmanager → receiver | webhook to `alert-receiver:8085` | Internal network only, body size capped |
