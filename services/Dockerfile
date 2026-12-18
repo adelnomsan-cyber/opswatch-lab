@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM python:3.12.5-slim-bookworm AS runtime
+FROM python:3.15.3-slim-bookworm AS runtime
 
 RUN groupadd --gid 10001 demo \
  && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin demo
