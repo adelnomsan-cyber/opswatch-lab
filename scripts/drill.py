@@ -151,10 +151,7 @@ class Drill:
             interval=3,
             what="both targets scraped",
         )
-        up = {
-            item["metric"].get("service"): item["value"][1]
-            for item in self.prometheus("opswatch_target_up")
-        }
+        up = {item["metric"].get("service"): item["value"][1] for item in self.prometheus("opswatch_target_up")}
         self.record(
             "OW-A1 both targets report up",
             healthy and up.get("service-a") == "1" and up.get("service-b") == "1",
