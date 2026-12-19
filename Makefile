@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-.PHONY: help env up down logs status incidents backup restore drill restore-drill test lint format verify clean
+.PHONY: help env up down logs status incidents report backup restore drill restore-drill test lint format verify clean
 
 help: ## show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -23,6 +23,9 @@ status: ## per-target state and probe availability
 
 incidents: ## incident timeline
 	@scripts/incidents.sh
+
+report: ## availability, downtime and MTTR for the last 7 days (DAYS=N to change)
+	@scripts/report.sh $(if $(DAYS),--days $(DAYS),)
 
 backup: ## consistent backup of the incident history
 	@scripts/backup.sh

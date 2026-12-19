@@ -59,6 +59,7 @@ Implemented (the specification's MVP requirements):
 | OW-03 | Prometheus metrics and a provisioned Grafana dashboard showing uptime, latency, check count and active incidents | `grafana/`, `prometheus/` |
 | OW-04 | Incident opens after 3 consecutive failures, resolves after 2 consecutive successes; history and timestamps persisted; collector absence alerted separately | `collector/opswatch/store.py`, `prometheus/rules/` |
 | OW-05 | Runbook and script for a controlled outage, plus backup and restore of the incident history | `scripts/drill.py`, `scripts/backup.sh`, `scripts/restore.sh`, `docs/runbooks/` |
+| OW-06 | Availability and downtime report: per target, the checks completed, probe availability with a coverage state, incidents, total downtime, longest outage and MTTR over any window | `opswatch report --days N`, `collector/opswatch/store.py` |
 
 Also included: a status CLI (`opswatch status`, `opswatch incidents`), a local
 webhook receiver that logs Alertmanager notifications, nginx in front of Grafana,
@@ -134,6 +135,7 @@ Then:
 | Alertmanager | <http://127.0.0.1:9093> |
 | Status CLI | `make status` |
 | Incident timeline | `make incidents` |
+| Availability and downtime report | `make report` (last 7 days) or `make report DAYS=30` |
 | Controlled outage drill | `make drill` |
 | Backup | `make backup` |
 

@@ -110,6 +110,59 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 1 if unhealthy else 0
 
 
+def _human_duration(seconds: float | None) -> str:
+    if seconds is None:
+        return "-"
+    seconds = int(round(seconds))
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m {seconds % 60}s"
+    return f"{seconds // 3600}h {(seconds % 3600) // 60}m"
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    store = Store(args.db)
+    targets = load_targets(args.targets)
+    report = store.report(
+        [target.id for target in targets],
+        days=args.days,
+        interval_seconds=settings.interval_seconds,
+    )
+    names = {target.id: target.service for target in targets}
+    store.close()
+    if args.json:
+        print(json.dumps(report, indent=2, default=str))
+        return 0
+    window = report["window"]
+    print(
+        f"OPSWATCH REPORT  {window['from']} .. {window['to']}  ({window['days']} days; "
+        "probe availability of local demo services, not contractual uptime)\n"
+    )
+    print(
+        f"{'TARGET':<12}{'SERVICE':<12}{'CHECKS':<9}{'AVAIL':<9}{'STATE':<10}"
+        f"{'INCIDENTS':<11}{'DOWNTIME':<11}{'LONGEST':<10}{'MTTR':<8}"
+    )
+    for row in report["targets"]:
+        print(
+            f"{row['target_id']:<12}{names.get(row['target_id'], '-'):<12}"
+            f"{row['completed_checks']:<9}{_format_percent(row['availability']):<9}"
+            f"{row['state']:<10}{row['incidents']:<11}"
+            f"{_human_duration(row['downtime_seconds']):<11}"
+            f"{_human_duration(row['longest_incident_seconds']):<10}"
+            f"{_human_duration(row['mttr_seconds']):<8}"
+        )
+    totals = report["totals"]
+    print(
+        f"\nTotal: {totals['incidents']} incident(s), {totals['open_incidents']} still open, "
+        f"downtime {_human_duration(totals['downtime_seconds'])}, "
+        f"mean time to resolve {_human_duration(totals['mttr_seconds'])}."
+    )
+    print("Downtime comes from the incident records, not from failed probes.")
+    return 0
+
+
 def cmd_incidents(args: argparse.Namespace) -> int:
     store = Store(args.db)
     rows = store.incident_timeline(limit=args.limit)
@@ -312,6 +365,10 @@ def build_parser() -> argparse.ArgumentParser:
     status.set_defaults(func=cmd_status)
 
     incidents = sub.add_parser("incidents", parents=[shared], help="incident timeline")
+    report = sub.add_parser("report", parents=[shared], help="availability and downtime for a window")
+    report.add_argument("--days", type=int, default=7, help="window length in days (default: 7)")
+    report.add_argument("--json", action="store_true", help="machine-readable output")
+    report.set_defaults(func=cmd_report)
     incidents.add_argument("--limit", type=int, default=50)
     incidents.add_argument("--json", action="store_true", help="machine-readable output")
     incidents.set_defaults(func=cmd_incidents)

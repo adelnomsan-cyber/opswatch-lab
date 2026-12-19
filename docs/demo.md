@@ -48,3 +48,39 @@ a container runtime (the build machine for this release had none): Grafana with
 the provisioned dashboard, the terminal status output before, during and after
 the outage, and the incident timeline. `docs/test-report.md` says exactly which
 commands produced them.
+
+## The report: how long was it down?
+
+`opswatch status` answers "is it up now", `opswatch incidents` answers "what
+happened", and `opswatch report` answers the question the two of them cannot:
+how much downtime a window actually contained.
+
+```bash
+make report            # last 7 days
+make report DAYS=30    # any window
+```
+
+Real output, from a database with two recorded outages on `service-a`:
+
+```
+OPSWATCH REPORT  2026-12-18T16:34:40.780Z .. 2026-12-19T16:34:40.780Z  (1 days; probe availability of local demo services, not contractual uptime)
+
+TARGET      SERVICE     CHECKS   AVAIL    STATE     INCIDENTS  DOWNTIME   LONGEST   MTTR    
+service-a   service-a   250      97.6%    partial   2          1m 45s     1m 20s    52s     
+service-b   service-b   240      100.0%   partial   0          0s         0s        -       
+
+Total: 2 incident(s), 0 still open, downtime 1m 45s, mean time to resolve 52s.
+Downtime comes from the incident records, not from failed probes.
+```
+
+Three deliberate choices:
+
+- **Downtime comes from the incident records, not from failed probes.** A probe
+  that failed twice and recovered was noise; an incident is the point where the
+  system decided this was an outage, so the duration it stored is the duration
+  reported.
+- **Availability always carries its coverage.** `state` is `measured`,
+  `partial` or `unknown`: a window with three checks in it cannot claim 100%
+  uptime, and the report says so instead of printing a confident number.
+- **An open incident counts up to now**, and a window that starts mid-incident
+  counts only the overlap, so a long outage is not attributed to the wrong day.

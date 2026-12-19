@@ -258,9 +258,15 @@ class Store:
     def incident_timeline(self, limit: int = 50) -> list[sqlite3.Row]:
         return self.connection.execute("SELECT * FROM incidents ORDER BY opened_at DESC LIMIT ?", (limit,)).fetchall()
 
-    def availability(self, target_id: str, window_seconds: int, interval_seconds: float) -> dict:
+    def availability(
+        self,
+        target_id: str,
+        window_seconds: int,
+        interval_seconds: float,
+        now: datetime | None = None,
+    ) -> dict:
         """Probe availability for a window; gaps are reported as unknown, never healthy."""
-        since = isoformat(utcnow() - timedelta(seconds=window_seconds))
+        since = isoformat((now or utcnow()) - timedelta(seconds=window_seconds))
         row = self.connection.execute(
             "SELECT COUNT(*) AS completed, COALESCE(SUM(success), 0) AS successes,"
             " MIN(checked_at) AS first_check, MAX(checked_at) AS last_check"
@@ -288,6 +294,94 @@ class Store:
             "state": state,
             "first_check": row["first_check"],
             "last_check": row["last_check"],
+        }
+
+    def incident_summary(self, since: datetime, now: datetime | None = None) -> dict[str, dict]:
+        """Incidents and downtime that overlap the window [since, now], per target.
+
+        Downtime is taken from the incident records rather than from failed
+        probes: an incident is the moment the system decided this was an outage,
+        so this is the number that answers "how long was it down". An incident
+        still open counts up to ``now``; one that opened before the window is
+        clipped at ``since``.
+        """
+        moment = now or utcnow()
+        rows = self.connection.execute(
+            "SELECT target_id, opened_at, resolved_at, state, duration_seconds FROM incidents"
+            " WHERE opened_at <= ? AND (state = 'open' OR resolved_at >= ?)",
+            (isoformat(moment), isoformat(since)),
+        ).fetchall()
+        summary: dict[str, dict] = {}
+        for row in rows:
+            start = max(parse_timestamp(row["opened_at"]), since)
+            end = moment if row["state"] == "open" else min(parse_timestamp(row["resolved_at"]), moment)
+            overlap = max((end - start).total_seconds(), 0.0)
+            entry = summary.setdefault(
+                row["target_id"],
+                {
+                    "incidents": 0,
+                    "open_incidents": 0,
+                    "downtime_seconds": 0.0,
+                    "longest_seconds": 0.0,
+                    "resolved_durations": [],
+                },
+            )
+            entry["incidents"] += 1
+            entry["downtime_seconds"] += overlap
+            if row["state"] == "open":
+                entry["open_incidents"] += 1
+            if row["duration_seconds"] is not None:
+                entry["resolved_durations"].append(float(row["duration_seconds"]))
+                entry["longest_seconds"] = max(entry["longest_seconds"], float(row["duration_seconds"]))
+            else:
+                entry["longest_seconds"] = max(entry["longest_seconds"], overlap)
+        return summary
+
+    def report(self, target_ids: list[str], days: int, interval_seconds: float, now: datetime | None = None) -> dict:
+        """Availability and downtime per target over the last ``days`` days."""
+        moment = now or utcnow()
+        since = moment - timedelta(days=days)
+        window_seconds = max(int((moment - since).total_seconds()), 1)
+        incidents = self.incident_summary(since, moment)
+        targets = []
+        for target_id in target_ids:
+            availability = self.availability(target_id, window_seconds, interval_seconds, now=moment)
+            stats = incidents.get(
+                target_id,
+                {
+                    "incidents": 0,
+                    "open_incidents": 0,
+                    "downtime_seconds": 0.0,
+                    "longest_seconds": 0.0,
+                    "resolved_durations": [],
+                },
+            )
+            durations = stats["resolved_durations"]
+            targets.append(
+                {
+                    "target_id": target_id,
+                    "availability": availability["availability"],
+                    "state": availability["state"],
+                    "completed_checks": availability["completed_checks"],
+                    "failed_checks": availability["completed_checks"] - availability["successful_checks"],
+                    "coverage_ratio": availability["coverage_ratio"],
+                    "incidents": stats["incidents"],
+                    "open_incidents": stats["open_incidents"],
+                    "downtime_seconds": round(stats["downtime_seconds"], 1),
+                    "longest_incident_seconds": round(stats["longest_seconds"], 1),
+                    "mttr_seconds": round(sum(durations) / len(durations), 1) if durations else None,
+                }
+            )
+        all_durations = [value for stats in incidents.values() for value in stats["resolved_durations"]]
+        return {
+            "window": {"from": isoformat(since), "to": isoformat(moment), "days": days},
+            "targets": targets,
+            "totals": {
+                "incidents": sum(item["incidents"] for item in targets),
+                "open_incidents": sum(item["open_incidents"] for item in targets),
+                "downtime_seconds": round(sum(item["downtime_seconds"] for item in targets), 1),
+                "mttr_seconds": round(sum(all_durations) / len(all_durations), 1) if all_durations else None,
+            },
         }
 
     def counts(self) -> dict[str, int]:

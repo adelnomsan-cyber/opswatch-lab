@@ -21,7 +21,7 @@ noted in the caveats.
 
 ```
 $ python3 -m pytest -q
-70 passed
+75 passed
 $ python3 -m ruff check .
 All checks passed!
 $ python3 -m ruff format --check .
